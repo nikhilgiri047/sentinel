@@ -52,6 +52,14 @@
   </div>
 </section>
 
+
+<div id="alarm-banner" class="alarm-banner" role="alert" hidden tabindex="0" title="Open this bed">
+  <span class="alarm-stripe" aria-hidden="true"></span>
+  <span class="alarm-icon" aria-hidden="true">&#9888;</span>
+  <span class="alarm-main"><strong id="alarm-title">CODE</strong> <span id="alarm-text">--</span></span>
+  <span class="alarm-cta">open bed &rarr;</span>
+</div>
+
 <main class="layout">
   <!-- LEFT: census + ECG chart -->
   <div class="col-left">
@@ -64,7 +72,7 @@
         <canvas id="ecg-canvas" width="860" height="220" role="img" aria-label="ECG-style trace of probe results for the selected monitor"></canvas>
         <div class="ecg-caption"><span id="ecg-bed-name">No bed selected</span><span id="ecg-summary"></span></div>
       </div>
-      <p class="hint">Flatline = probes failing · spiking = recovering · steady rhythm = healthy. The selected bed's checks are drawn as one beat each.</p>
+      <p class="hint">Live sweep: each green P-QRS-T beat is a passing probe, a flatline with &times; is a failure. Trace turns red while the bed is down.</p>
     </section>
 
     <section class="panel" aria-labelledby="census-h">
@@ -72,6 +80,7 @@
         <h2 id="census-h">BEDS <span class="count-pill" id="bed-count">0 beds</span></h2>
         <button id="admit-open-btn" class="btn btn-admit" type="button" title="Admit a new monitor (n)">＋ Admit patient</button>
       </div>
+      <div class="triage-lane" id="triage-lane" aria-label="Triage lane, worst prognosis first"></div>
       <div class="search-row">
         <label class="visually-hidden" for="bed-search">Search beds</label>
         <input id="bed-search" type="search" placeholder="Search beds  ( / )" autocomplete="off">

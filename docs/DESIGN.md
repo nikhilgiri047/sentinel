@@ -99,6 +99,18 @@ per patient, and a code log. Domain (synthetic uptime + forecasting),
 transport (scheduled probes + SSE), and metaphor are all chosen for this
 problem.
 
+### Frontend motion (rebuilt 2026-12-09)
+
+The rhythm trace is now a live oscilloscope: a continuously scrolling
+phosphor sweep with a leading dot, where each passing probe draws a green
+P-QRS-T beat, a failure draws a flatline with a red ×, and the whole
+trace turns red while the bed is down. Beds are triaged worst-prognosis-first
+in a chip lane above the list, and an alarm banner (pulsing diagonal red
+stripes, blinking icon) surfaces the worst open code and jumps to that bed
+on click/Enter. The selected bed's panel flashes green on each successful
+probe and red-borders while alarming. `prefers-reduced-motion` falls back to
+a static per-check render; 390px layout has no horizontal overflow.
+
 ## Threat model / limits (honest)
 
 - The prober fetches user-configured URLs — that is the product. In a shared

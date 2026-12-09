@@ -166,6 +166,8 @@ function render() {
   const totalChecks = monitors.reduce((a, m) => a + (m.checks ? m.checks.length : 0), 0);
   $("#stat-probes").textContent = totalChecks ? `${totalChecks}+` : "0";
 
+  renderTriage();
+  renderAlarm();
   renderCodes();
   if (selectedId) renderDetail(monitors.find(m => m.id === selectedId));
   drawEcg();
@@ -197,6 +199,58 @@ function renderCodes() {
     li.querySelector("time").textContent = fmtTime(r.ts);
     li.querySelector(".what").textContent = r.what;
     ul.appendChild(li);
+  });
+}
+
+function sortedByPrognosis(list) {
+  return [...list].sort((a, b) => {
+    const sa = a.prognosis && a.prognosis.score != null ? a.prognosis.score : 999;
+    const sb = b.prognosis && b.prognosis.score != null ? b.prognosis.score : 999;
+    return sa - sb;
+  });
+}
+
+function renderTriage() {
+  const lane = $("#triage-lane");
+  if (!lane) return;
+  lane.innerHTML = "";
+  if (!monitors.length) return;
+  const label = document.createElement("span");
+  label.className = "triage-label";
+  label.textContent = "Triage \u00b7 worst first";
+  lane.appendChild(label);
+  for (const m of sortedByPrognosis(monitors)) {
+    const prog = m.prognosis || {};
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = `triage-chip ${scoreClass(prog.score)}${m.id === selectedId ? " sel" : ""}`;
+    chip.title = `${m.url} \u00b7 ${prog.verdict || "\u2014"}`;
+    chip.textContent = `${m.name} \u00b7 ${prog.score ?? "\u2014"}${m.open_incident ? " \u25bc" : ""}`;
+    chip.addEventListener("click", () => selectMonitor(m.id, false));
+    lane.appendChild(chip);
+  }
+}
+
+function renderAlarm() {
+  const banner = $("#alarm-banner");
+  if (!banner) return;
+  const open = sortedByPrognosis(monitors.filter(m => m.open_incident));
+  if (!open.length) { banner.hidden = true; banner.dataset.target = ""; return; }
+  const worst = open[0];
+  const inc = incidents.find(i => i.monitor_id === worst.id && i.ended_at == null);
+  const score = worst.prognosis && worst.prognosis.score != null ? worst.prognosis.score : "\u2014";
+  $("#alarm-title").textContent = open.length > 1 ? `CODE BLUE \u00d7${open.length}` : "CODE BLUE";
+  $("#alarm-text").textContent = `${worst.name} down \u00b7 prognosis ${score} \u00b7 ${(inc && inc.reason) || "probe failures"}`;
+  banner.dataset.target = worst.id;
+  banner.hidden = false;
+}
+
+const alarmBannerEl = $("#alarm-banner");
+if (alarmBannerEl) {
+  const openWorst = () => { if (alarmBannerEl.dataset.target) selectMonitor(alarmBannerEl.dataset.target, true); };
+  alarmBannerEl.addEventListener("click", openWorst);
+  alarmBannerEl.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openWorst(); }
   });
 }
 
@@ -269,59 +323,224 @@ function renderDetail(m) {
   drawLatency(m);
 }
 
-/* ---------- ECG canvas ---------- */
-function drawEcg() {
+/* ---------- ECG canvas: live oscilloscope sweep ---------- */
+let ecgRAF = null;
+let ecgId = null;
+let ecgRendered = 0;
+let ecgPts = [];
+let ecgMarks = [];
+let ecgLastTs = 0;
+let ecgColorAt = 0;
+let ecgCachedColors = null;
+const ECG_SPEED = 120;
+
+function ecgColors(ts) {
+  if (ecgCachedColors && ts - ecgColorAt < 500) return ecgCachedColors;
+  const css = getComputedStyle(document.documentElement);
+  ecgCachedColors = {
+    ecg: css.getPropertyValue("--ecg").trim() || "#2fe6a8",
+    red: css.getPropertyValue("--red").trim() || "#ff5d6c",
+    amber: css.getPropertyValue("--amber").trim() || "#ffb454",
+    line: css.getPropertyValue("--line").trim() || "rgba(94,234,190,.16)",
+  };
+  ecgColorAt = ts;
+  return ecgCachedColors;
+}
+
+function beatWave(x, slot, H, midY, ok, c) {
+  if (!ok) return [{ x, y: midY, c }, { x: x + slot, y: midY, c: "r" }];
+  const F = (f, dy) => ({ x: x + slot * f, y: midY + dy, c });
+  return [
+    { x, y: midY, c },
+    F(0.18, 0), F(0.28, -H * 0.07), F(0.38, 0),
+    F(0.46, H * 0.045), F(0.54, -H * 0.34), F(0.62, H * 0.09),
+    F(0.72, 0), F(0.84, -H * 0.11), F(1, 0),
+  ];
+}
+
+function buildInitialEcg(checks, W, H) {
+  ecgPts = []; ecgMarks = [];
+  if (!checks.length) return;
+  const midY = H * 0.55;
+  let slot = Math.min(48, Math.max(18, W / Math.max(10, checks.length)));
+  let shown = checks;
+  const fit = Math.max(4, Math.floor((W - 30) / slot));
+  if (shown.length > fit) shown = shown.slice(shown.length - fit);
+  let x = W - 16 - slot * shown.length;
+  if (x < 8) x = 8;
+  ecgPts.push({ x: Math.max(0, x - 6), y: midY, c: "g" });
+  for (const c of checks.slice(0, checks.length - shown.length)) { /* skipped history */ }
+  for (const c of shown) {
+    ecgPts.push(...beatWave(x, slot, H, midY, !!c.ok, c.ok ? "g" : "r"));
+    if (!c.ok) ecgMarks.push({ x: x + slot / 2 });
+    x += slot;
+  }
+}
+
+function appendEcgChecks(fresh, W, H) {
+  if (!fresh.length) return;
+  const canvas = $("#ecg-canvas");
+  const midY = (canvas ? canvas.height : 220) * 0.55;
+  let x = ecgPts.length ? Math.max(...ecgPts.map(p => p.x)) : W - 16;
+  if (x > W - 4) x = W - 4;
+  const slot = 42;
+  for (const c of fresh) {
+    ecgPts.push(...beatWave(x, slot, H, midY, !!c.ok, c.ok ? "g" : "r"));
+    if (!c.ok) ecgMarks.push({ x: x + slot / 2 });
+    x += slot;
+  }
+}
+
+function syncEcg() {
+  const m = monitors.find(x => x.id === selectedId);
+  const panel = $(".ecg-panel");
+  if (!m) {
+    ecgId = null; ecgRendered = 0; ecgPts = []; ecgMarks = [];
+    if (panel) panel.classList.remove("alarming", "beat-flash");
+    return;
+  }
+  const canvas = $("#ecg-canvas");
+  const W = canvas ? canvas.width : 860;
+  const H = canvas ? canvas.height : 220;
+  const checks = m.checks || [];
+  const down = !!m.open_incident || (checks.length > 0 && !checks[checks.length - 1].ok);
+  if (panel) panel.classList.toggle("alarming", down);
+  if (m.id !== ecgId || checks.length < ecgRendered) {
+    buildInitialEcg(checks, W, H);
+    ecgRendered = checks.length;
+  } else if (checks.length > ecgRendered) {
+    const fresh = checks.slice(ecgRendered);
+    appendEcgChecks(fresh, W, H);
+    ecgRendered = checks.length;
+    if (panel && fresh.length && fresh[fresh.length - 1].ok && !reduced) {
+      panel.classList.remove("beat-flash");
+      void panel.offsetWidth;
+      panel.classList.add("beat-flash");
+      setTimeout(() => panel.classList.remove("beat-flash"), 480);
+    }
+  }
+  ecgId = m.id;
+}
+
+function drawEcgFrame(ts) {
   const canvas = $("#ecg-canvas");
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
   const W = canvas.width, H = canvas.height;
-  const css = getComputedStyle(document.documentElement);
-  const ecg = css.getPropertyValue("--ecg").trim() || "#2fe6a8";
-  const red = css.getPropertyValue("--red").trim() || "#ff5d6c";
-  const line = css.getPropertyValue("--line").trim();
+  const cols = ecgColors(ts);
+  const midY = H * 0.55;
   ctx.clearRect(0, 0, W, H);
-  ctx.strokeStyle = line; ctx.lineWidth = 1;
+  ctx.strokeStyle = cols.line; ctx.lineWidth = 1; ctx.globalAlpha = 1;
   for (let x = 0; x <= W; x += 43) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
   for (let y = 0; y <= H; y += 36) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
 
   const m = monitors.find(x => x.id === selectedId);
   const checks = (m && m.checks) || [];
-  const midY = H * 0.55;
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = line;
-  ctx.beginPath(); ctx.moveTo(0, midY); ctx.lineTo(W, midY); ctx.stroke();
-
-  if (!checks.length) {
-    ctx.fillStyle = ecg; ctx.font = "15px monospace";
-    ctx.fillText("awaiting first heartbeat…", 18, midY - 14);
-    ctx.strokeStyle = ecg; ctx.lineWidth = 2;
+  if (!checks.length || !ecgPts.length) {
+    ctx.strokeStyle = cols.ecg; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(0, midY); ctx.lineTo(W, midY); ctx.stroke();
+    ctx.fillStyle = cols.ecg; ctx.font = "15px monospace";
+    ctx.fillText("awaiting first heartbeat\u2026", 18, midY - 14);
+    return;
+  }
+
+  const down = !!m.open_incident || !checks[checks.length - 1].ok;
+  let maxX = -Infinity;
+  for (const p of ecgPts) if (p.x > maxX) maxX = p.x;
+  if (maxX < W - 1) ecgPts.push({ x: W, y: midY, c: down ? "r" : "g" });
+
+  ctx.lineWidth = 2.4; ctx.lineJoin = "round"; ctx.lineCap = "round"; ctx.shadowBlur = 0;
+  for (let i = 0; i + 1 < ecgPts.length; i++) {
+    const a = ecgPts[i], b = ecgPts[i + 1];
+    if (b.x < 0 || a.x > W) continue;
+    const fade = Math.max(0.18, Math.min(1, ((a.x + b.x) / 2) / W));
+    ctx.globalAlpha = fade;
+    ctx.strokeStyle = b.c === "r" ? cols.red : cols.ecg;
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  ctx.fillStyle = cols.red; ctx.font = "bold 13px monospace";
+  for (const mk of ecgMarks) {
+    if (mk.x < 0 || mk.x > W) continue;
+    ctx.globalAlpha = Math.max(0.25, mk.x / W);
+    ctx.fillText("\u00d7", mk.x - 4, midY - 13);
+  }
+  ctx.globalAlpha = 1;
+
+  let head = null;
+  for (const p of ecgPts) if (p.x <= W && (!head || p.x > head.x)) head = p;
+  if (head) {
+    const hc = head.c === "r" ? cols.red : cols.ecg;
+    ctx.shadowColor = hc; ctx.shadowBlur = 12;
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath(); ctx.arc(head.x, head.y, 3.4, 0, Math.PI * 2); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = hc; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(head.x, head.y, 7, 0, Math.PI * 2); ctx.stroke();
+  }
+}
+
+function ecgTick(ts) {
+  ecgSyncAndDraw(ts);
+  ecgRAF = requestAnimationFrame(ecgTick);
+}
+
+function ecgSyncAndDraw(ts) {
+  const dt = ecgLastTs ? Math.min(100, ts - ecgLastTs) / 1000 : 0;
+  ecgLastTs = ts;
+  const dx = ECG_SPEED * dt;
+  if (dx > 0) {
+    for (const p of ecgPts) p.x -= dx;
+    for (const mk of ecgMarks) mk.x -= dx;
+    ecgPts = ecgPts.filter(p => p.x > -80);
+    ecgMarks = ecgMarks.filter(mk => mk.x > -12);
+  }
+  drawEcgFrame(ts);
+}
+
+function drawEcg() {
+  const canvas = $("#ecg-canvas");
+  if (!canvas) return;
+  if (reduced) { drawEcgStatic(); return; }
+  syncEcg();
+  if (!ecgRAF) { ecgLastTs = 0; ecgRAF = requestAnimationFrame(ecgTick); }
+}
+
+function drawEcgStatic() {
+  const canvas = $("#ecg-canvas");
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width, H = canvas.height;
+  const cols = ecgColors(performance.now());
+  ctx.clearRect(0, 0, W, H);
+  ctx.strokeStyle = cols.line; ctx.lineWidth = 1;
+  for (let x = 0; x <= W; x += 43) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke(); }
+  for (let y = 0; y <= H; y += 36) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+  const m = monitors.find(x => x.id === selectedId);
+  const checks = (m && m.checks) || [];
+  const midY = H * 0.55;
+  if (!checks.length) {
+    ctx.strokeStyle = cols.ecg; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(0, midY); ctx.lineTo(W, midY); ctx.stroke();
+    ctx.fillStyle = cols.ecg; ctx.font = "15px monospace";
+    ctx.fillText("awaiting first heartbeat\u2026", 18, midY - 14);
     return;
   }
   const slot = Math.max(14, Math.min(46, W / Math.max(12, checks.length)));
   let x = 8;
   ctx.lineWidth = 2.4; ctx.lineJoin = "round"; ctx.lineCap = "round";
   for (const c of checks) {
-    if (c.ok) {
-      ctx.strokeStyle = ecg; ctx.shadowColor = ecg; ctx.shadowBlur = 6;
-      ctx.beginPath();
-      ctx.moveTo(x, midY);
-      ctx.lineTo(x + slot * 0.32, midY);
-      ctx.lineTo(x + slot * 0.44, midY - 8);
-      ctx.lineTo(x + slot * 0.56, midY - H * 0.34);
-      ctx.lineTo(x + slot * 0.68, midY + 10);
-      ctx.lineTo(x + slot * 0.8, midY);
-      ctx.lineTo(x + slot, midY);
-      ctx.stroke();
-    } else {
-      ctx.strokeStyle = red; ctx.shadowColor = red; ctx.shadowBlur = 4;
-      ctx.beginPath();
-      ctx.moveTo(x, midY);
-      ctx.lineTo(x + slot, midY);
-      ctx.stroke();
+    const pts = beatWave(x, slot, H, midY, !!c.ok, c.ok ? "g" : "r");
+    ctx.strokeStyle = c.ok ? cols.ecg : cols.red;
+    ctx.shadowColor = ctx.strokeStyle; ctx.shadowBlur = 5;
+    ctx.beginPath();
+    pts.forEach((p, i) => { if (i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y); });
+    ctx.stroke();
+    if (!c.ok) {
       ctx.shadowBlur = 0;
-      ctx.fillStyle = red; ctx.font = "11px monospace";
-      ctx.fillText("×", x + slot / 2 - 3, midY - 12);
+      ctx.fillStyle = cols.red; ctx.font = "11px monospace";
+      ctx.fillText("\u00d7", x + slot / 2 - 3, midY - 12);
     }
     x += slot;
     if (x > W - slot) break;
