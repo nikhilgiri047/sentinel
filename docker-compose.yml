@@ -1,0 +1,13 @@
+services:
+  sentinel:
+    build: .
+    ports:
+      - "8010:8010"
+    volumes:
+      - sentinel-data:/app/data
+    environment:
+      - PORT=8010
+    restart: unless-stopped
+
+volumes:
+  sentinel-data:

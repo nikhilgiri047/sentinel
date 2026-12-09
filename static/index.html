@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel · ICU ward monitor</title>
+<meta name="description" content="Self-hosted uptime monitoring with predictive prognosis — watch every service's vital signs live.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M2 16h7l3-8 4 16 3-8h11' fill='none' stroke='%2335e0a1' stroke-width='3' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<div class="ambient" aria-hidden="true"><div class="glow g1"></div><div class="glow g2"></div><div class="ward-grid"></div></div>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="ecg-badge" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M2 16h7l3-8 4 16 3-8h11"/></svg></span>
+    <div>
+      <h1>SENTINEL</h1>
+      <p class="tag">ICU ward · uptime &amp; prognosis monitor</p>
+    </div>
+  </div>
+  <div class="top-actions">
+    <span class="live-pill" id="live-label"><span class="live-dot"></span>connecting ward feed…</span>
+    <span class="clock" id="ward-clock" aria-label="Ward clock">--:--:--</span>
+    <button id="theme-btn" class="icon-btn" type="button" title="Toggle theme (t)" aria-label="Toggle theme">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8Z"/></svg>
+    </button>
+    <button id="help-btn" class="icon-btn" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">?</button>
+  </div>
+</header>
+
+<section class="monitor-strip" aria-label="Ward overview">
+  <div class="vital-card">
+    <span class="vital-label">Ward census</span>
+    <strong class="vital-num" id="stat-census">0</strong>
+    <span class="vital-sub" id="stat-census-sub">monitors admitted</span>
+  </div>
+  <div class="vital-card alarm-card">
+    <span class="vital-label">Codes open</span>
+    <strong class="vital-num" id="stat-codes">0</strong>
+    <span class="vital-sub" id="stat-codes-sub">no active incidents</span>
+  </div>
+  <div class="vital-card">
+    <span class="vital-label">Avg prognosis</span>
+    <strong class="vital-num" id="stat-prognosis">—</strong>
+    <span class="vital-sub">early-warning score /100</span>
+  </div>
+  <div class="vital-card">
+    <span class="vital-label">Probes (24h)</span>
+    <strong class="vital-num" id="stat-probes">0</strong>
+    <span class="vital-sub">heartbeats recorded</span>
+  </div>
+</section>
+
+<main class="layout">
+  <!-- LEFT: census + ECG chart -->
+  <div class="col-left">
+    <section class="panel ecg-panel" aria-labelledby="ecg-h">
+      <div class="panel-head">
+        <h2 id="ecg-h">WARD RHYTHM <span class="ecg-lead">LEAD II · SELECT A BED</span></h2>
+        <span class="hr-readout"><span id="hr-value">—</span><small> checks/min</small></span>
+      </div>
+      <div class="ecg-wrap">
+        <canvas id="ecg-canvas" width="860" height="220" role="img" aria-label="ECG-style trace of probe results for the selected monitor"></canvas>
+        <div class="ecg-caption"><span id="ecg-bed-name">No bed selected</span><span id="ecg-summary"></span></div>
+      </div>
+      <p class="hint">Flatline = probes failing · spiking = recovering · steady rhythm = healthy. The selected bed's checks are drawn as one beat each.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="census-h">
+      <div class="panel-head">
+        <h2 id="census-h">BEDS <span class="count-pill" id="bed-count">0 beds</span></h2>
+        <button id="admit-open-btn" class="btn btn-admit" type="button" title="Admit a new monitor (n)">＋ Admit patient</button>
+      </div>
+      <div class="search-row">
+        <label class="visually-hidden" for="bed-search">Search beds</label>
+        <input id="bed-search" type="search" placeholder="Search beds  ( / )" autocomplete="off">
+      </div>
+      <ul id="bed-list" class="bed-list" role="listbox" aria-label="Monitors"></ul>
+      <p id="bed-empty" class="empty" hidden>No beds match. Press <kbd>n</kbd> to admit a patient.</p>
+    </section>
+  </div>
+
+  <!-- RIGHT: selected patient detail -->
+  <div class="col-right">
+    <section class="panel patient-panel" aria-labelledby="patient-h">
+      <div class="panel-head">
+        <h2 id="patient-h">PATIENT CHART</h2>
+        <span class="state-chip" id="patient-state">—</span>
+      </div>
+      <div id="patient-detail">
+        <h3 id="patient-name" class="patient-name">Select a bed</h3>
+        <p id="patient-url" class="patient-url">Vitals, prognosis and history will appear here.</p>
+        <div class="prognosis-row">
+          <div class="dial" role="img" aria-label="Prognosis score dial">
+            <svg viewBox="0 0 120 120" class="dial-svg" aria-hidden="true">
+              <circle class="dial-track" cx="60" cy="60" r="50"></circle>
+              <circle class="dial-fill" id="dial-fill" cx="60" cy="60" r="50"></circle>
+            </svg>
+            <div class="dial-center"><strong id="dial-score">—</strong><span>prognosis</span></div>
+          </div>
+          <div class="prognosis-meta">
+            <p class="verdict" id="patient-verdict">—</p>
+            <p id="patient-summary" class="summary-text"></p>
+            <dl class="signal-grid">
+              <div><dt>Burn rate</dt><dd id="sig-burn">—</dd></div>
+              <div><dt>Latency Δ/h</dt><dd id="sig-lat">—</dd></div>
+              <div><dt>Cert runway</dt><dd id="sig-cert">—</dd></div>
+              <div><dt>Flaps</dt><dd id="sig-flaps">—</dd></div>
+              <div><dt>Last latency</dt><dd id="sig-lastlat">—</dd></div>
+              <div><dt>Forecast</dt><dd id="sig-forecast">—</dd></div>
+            </dl>
+          </div>
+        </div>
+        <div class="patient-actions">
+          <button id="probe-btn" class="btn btn-probe" type="button" title="Run a probe now (p)">⚡ Defib probe now</button>
+          <button id="toggle-btn" class="btn btn-ghost" type="button">Pause monitoring</button>
+          <button id="discharge-btn" class="btn btn-danger-ghost" type="button">Discharge</button>
+        </div>
+        <p id="probe-result" class="result" role="status"></p>
+        <h4 class="mini-h">Recent rhythm strip</h4>
+        <div class="strip" id="rhythm-strip" aria-hidden="true"></div>
+        <h4 class="mini-h">Latency trend</h4>
+        <canvas id="lat-canvas" width="640" height="90" role="img" aria-label="Latency trend chart"></canvas>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="codes-h">
+      <div class="panel-head">
+        <h2 id="codes-h">CODE LOG <span class="count-pill" id="code-count">0 events</span></h2>
+        <span class="hint-inline">incidents &amp; ward audit</span>
+      </div>
+      <ul id="code-list" class="code-list"></ul>
+      <p id="code-empty" class="empty">No codes or audit events yet — the ward is quiet.</p>
+    </section>
+  </div>
+</main>
+
+<footer class="foot">
+  <span id="foot-live">ward feed: connecting…</span>
+  <span class="foot-sep">·</span><span>Sentinel 1.0.0 — probes, hysteresis incidents, predictive Prognosis Score</span>
+  <span class="foot-sep">·</span><span><kbd>/</kbd> search <kbd>j</kbd>/<kbd>k</kbd> beds <kbd>p</kbd> probe <kbd>n</kbd> admit <kbd>t</kbd> theme <kbd>?</kbd> help</span>
+</footer>
+
+<!-- Admit dialog -->
+<dialog id="admit-dialog" aria-labelledby="admit-h">
+  <form id="admit-form" method="dialog">
+    <h3 id="admit-h">Admit a patient</h3>
+    <label>Name <input id="admit-name" required maxlength="120" placeholder="checkout-api"></label>
+    <label>URL <input id="admit-url" required maxlength="500" placeholder="https://api.example.com/health" inputmode="url"></label>
+    <div class="form-row">
+      <label>Kind
+        <select id="admit-kind"><option value="http">HTTP(S)</option><option value="tcp">TCP host:port</option></select>
+      </label>
+      <label>Interval (s) <input id="admit-interval" type="number" min="5" max="3600" value="30"></label>
+      <label>Warn latency (ms) <input id="admit-warn" type="number" min="50" max="60000" value="1000"></label>
+    </div>
+    <label>Keyword in body (optional) <input id="admit-keyword" maxlength="200" placeholder="ok"></label>
+    <p id="admit-result" class="result" role="status"></p>
+    <div class="dialog-actions">
+      <button type="button" id="admit-cancel" class="btn btn-ghost">Cancel</button>
+      <button type="submit" id="admit-submit" class="btn btn-admit">Admit patient</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Help dialog -->
+<dialog id="help-dialog" aria-labelledby="help-h">
+  <h3 id="help-h">Ward controls</h3>
+  <dl class="keys">
+    <div><dt><kbd>/</kbd></dt><dd>Search beds</dd></div>
+    <div><dt><kbd>j</kbd> / <kbd>k</kbd></dt><dd>Next / previous bed</dd></div>
+    <div><dt><kbd>Enter</kbd></dt><dd>Open focused bed</dd></div>
+    <div><dt><kbd>p</kbd></dt><dd>Defib probe now</dd></div>
+    <div><dt><kbd>n</kbd></dt><dd>Admit a patient</dd></div>
+    <div><dt><kbd>t</kbd></dt><dd>Toggle theme</dd></div>
+    <div><dt><kbd>Esc</kbd></dt><dd>Close dialog / blur search</dd></div>
+    <div><dt><kbd>?</kbd></dt><dd>This help</dd></div>
+  </dl>
+  <div class="dialog-actions"><button id="help-close" class="btn btn-admit" type="button">Back to the ward</button></div>
+</dialog>
+
+<script src="/app.js" defer></script>
+</body>
+</html>
