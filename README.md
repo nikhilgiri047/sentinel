@@ -105,3 +105,10 @@ docs/          DESIGN.md · ARCHITECTURE.md · API.md · BENCHMARKS.md
 ## Licence
 
 MIT (add a LICENSE file for your distribution as needed).
+
+
+## Contributing
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Security
+See [SECURITY.md](SECURITY.md).
