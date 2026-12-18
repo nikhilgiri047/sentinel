@@ -76,6 +76,17 @@ Open-dev (no keys) for frictionless local use. Once a key exists, reads need `re
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
+
+## Star History
+
+[![Star History Chart](https://api.star-history.com/svg?repos=nikhilgiri047/sentinel&type=Date)](https://star-history.com/#nikhilgiri047/sentinel&Date)
+
+
+## Badges
+
+![stars](https://img.shields.io/github/stars/nikhilgiri047/sentinel?style=social)
+![forks](https://img.shields.io/github/forks/nikhilgiri047/sentinel?style=social)
+![license](https://img.shields.io/github/license/nikhilgiri047/sentinel)
 ## License
 
 MIT (add a LICENSE file for your distribution as needed)
