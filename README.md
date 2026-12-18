@@ -1,5 +1,10 @@
 # Sentinel
 
+![tests](https://img.shields.io/badge/tests-?%20passing-brightgreen)
+![runtime deps](https://img.shields.io/badge/runtime%20deps-0-blue)
+![network](https://img.shields.io/badge/network-offline-lightgrey)
+![license](https://img.shields.io/badge/license-MIT-green)
+
 **Uptime monitoring with a predictive Prognosis Score** — an ICU patient monitor
 for your services. Each dependency gets a bed, a live ECG rhythm trace (one
 beat per probe), and a 0–100 early-warning score that degrades *before* a
