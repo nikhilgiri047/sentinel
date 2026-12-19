@@ -1,92 +1,98 @@
-# Sentinel
+<div align="center">
+  <img src="docs/banner.svg" alt="Sentinel banner" width="100%" />
+</div>
 
-Uptime monitoring with a predictive Prognosis Score. Built for DevOps teams who need to see failures coming before they happen — with per-monitor scores and four documented signals.
+<p align="center">
+  <a href="https://github.com/nikhilgiri047/sentinel/actions/workflows/ci.yml"><img src="https://github.com/nikhilgiri047/sentinel/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
+  <a href="https://github.com/nikhilgiri047/sentinel/releases"><img src="https://img.shields.io/github/v/release/nikhilgiri047/sentinel?color=7c3aed&label=release" alt="Latest release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e.svg" alt="MIT license" /></a>
+  <img src="https://img.shields.io/badge/runtime-Python%203.11%2B-3776AB?logo=python&logoColor=white" alt="Python 3.11+" />
+  <a href="https://github.com/nikhilgiri047/sentinel/stargazers"><img src="https://img.shields.io/github/stars/nikhilgiri047/sentinel?style=social" alt="GitHub stars" /></a>
+</p>
 
-![tests](https://img.shields.io/badge/tests-10%20passing-brightgreen)
-![runtime deps](https://img.shields.io/badge/runtime%20deps-0-blue)
-![network](https://img.shields.io/badge/network-offline-lightgrey)
-![license](https://img.shields.io/badge/license-MIT-green)
+<h3 align="center">Uptime monitoring with a Prognosis Score that warns you before services fail.</h3>
 
-**Uptime monitoring with a predictive Prognosis Score** — an ICU patient monitor for your services. Each dependency gets a bed, a live ECG rhythm trace (one beat per probe), and a 0–100 early-warning score that degrades *before* a flatline, with a forecast time-to-failure.
+<p align="center">Self-hosted uptime monitoring with a predictive Prognosis Score: synthetic probes, incident state machine, and early-warning forecasts.</p>
 
-No AI/LLM APIs, no cloud credentials, no external database. Python 3.11 stdlib + one SQLite file. One command to run, offline.
+<p align="center">
+  <a href="#quick-start"><strong>Quick start</strong></a> &middot;
+  <a href="#key-features"><strong>Features</strong></a> &middot;
+  <a href="#how-it-works"><strong>How it works</strong></a> &middot;
+  <a href="https://github.com/nikhilgiri047/sentinel/discussions"><strong>Discussions</strong></a>
+</p>
 
-> A stranger can run it, read the code, and see *why* a monitor is drifting toward failure — not just that it already failed.
+<p align="center">
+  <img src="docs/screenshots/overview.png" alt="Sentinel dashboard" width="100%" />
+</p>
 
-## Quickstart
+## Why Sentinel?
 
-```bash
-python -m venv .venv && source .venv/bin/activate   # Windows: .venv\\Scripts\\activate
-pip install -e ". [dev]"
-python -m sentinel.main serve --port 8010
-# open http://127.0.0.1:8010
-```
+Uptime Kuma and Gatus answer "is it broken right now?" very well. None of them publish a per-monitor predicted time-to-failure. Sentinel computes a Prognosis Score (0-100) from four signals — latency trend, 99.9% SLO burn rate, TLS certificate runway, and flap rate — and forecasts the sooner of latency breach, budget exhaustion, or certificate expiry.
 
-Expected: a local dashboard opens with four demo monitors (self, Relay on :8000 if present, a TCP check, and a dead port) showing healthy, reachable, and failing states — including an open "CODE" incident.
-
-## Why it exists
-
-Uptime Kuma and Gatus answer "is it broken right now?" very well. None of them publish a per-monitor predicted time-to-failure. Sentinel computes a Prognosis Score (0–100) from four signals — latency trend, 99.9% SLO burn rate, TLS certificate runway, and flap rate — and forecasts the sooner of latency-breach, budget exhaustion, or cert expiry. The weights are documented and every signal is unit-tested. Incidents open/close via a hysteresis state machine (fail ×N / recover ×M) to damp flaps (SRE Book).
-
-Citations and the gap analysis: `docs/DESIGN.md`.
+| | Sentinel | Typical alternative |
+| --- | :---: | :---: |
+| Predicts time-to-failure per monitor | Yes | Current status only |
+| Documented, unit-tested signals | Yes | Not published |
+| One SQLite file, no cloud | Yes | Cloud or agent |
 
 ## Who it's for
 
 - DevOps teams monitoring production services
-- SREs who need early-warning scores before flatline
-- Teams who want per-monitor prognosis with documented signals
-- Anyone who needs offline monitoring without cloud credentials
+- SREs who need early warning before flatline
+- Teams that want offline monitoring without cloud credentials
 
 ## Key features
 
-- Prognosis Score (0–100) forecasted from four signals
-- Latency trend (ms/hour slope)
-- 99.9% SLO burn rate
-- TLS certificate runway
-- Flap rate with hysteresis state machine
-- ICU ward UI with ECG rhythm trace
-- Open-dev mode for frictionless local use
-- Key-required mode after first key is created
-- Scopes: `read` (reads) and `admin` (endpoint/key management, replay, delete)
-- Keys SHA-256 hashed at rest; every mutation audited
-- Four demo monitors seeded on fresh DB
-- Dashboard with ECG rhythm strip & latency chart
-- Keyboard-first: `/` search, `j/k` beds, `p` defib-probe, `n` admit, `t` theme, `?` help, `Esc` close/blur
-- Light + dark themes (persisted), respects `prefers-reduced-motion`, works at 360px, no CDNs, strict CSP
+- Prognosis Score (0-100) forecast from four documented signals
+- Latency trend (ms/hour slope) and 99.9% SLO burn rate
+- TLS certificate runway and flap rate
+- Hysteresis incident state machine (fail xN / recover xM)
+- ICU ward UI with ECG rhythm trace and latency chart
+- Keys hashed with SHA-256 at rest; every mutation audited
+- Scopes read and admin; open dev mode for local use
+- Four demo monitors seeded on a fresh database; Python stdlib only
 
-## CLI
+## Quick start
+
+**Requirements:** Python 3.11+. Python standard library only.
+
+```bash
+python -m pip install -e ".[dev]"
+python -m sentinel.main serve --port 8010
+# open http://127.0.0.1:8010
+```
+
+A dashboard with four demo monitors in healthy, reachable, and failing states plus a live incident.
+
+## Usage
 
 ```bash
 python -m sentinel.main keys create --name ops --scopes admin
 python -m sentinel.main keys list
 ```
 
-## Security
+## How it works
 
-Open-dev (no keys) for frictionless local use. Once a key exists, reads need `read` scope and writes/CRUD need `admin` (Bearer or `X-API-Key`; SSE uses `?api_key=`). Keys are SHA-256 hashed at rest; every mutation is audited.
+The analysis is deterministic and explainable. Core building blocks:
+
+- Prognosis Score from latency, burn rate, certificate, and flap signals
+- Hysteresis state machine for incidents (SRE Book)
+- SLO burn-rate forecasting
+
+Every result is computed locally. No cloud calls, no telemetry, no hidden heuristics.
 
 ## Documentation
 
-- `docs/DESIGN.md` — problem, research, state of the art, and trade-offs
-- `docs/ARCHITECTURE.md` — modules and data flow
-- `docs/API.md` — HTTP API
-- `docs/BENCHMARKS.md` — machine spec and verbatim numbers
+- [`docs/`](docs/) — architecture, API, and benchmarks (API.md, ARCHITECTURE.md, BENCHMARKS.md, DESIGN.md)
+- [PRIOR_ART.md](PRIOR_ART.md) — prior art and where this project adds value
+- [SECURITY.md](SECURITY.md) — how to report a vulnerability
+- [CONTRIBUTING.md](CONTRIBUTING.md) — development setup and pull request rules
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — community standards
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, run the test suite, and keep changes focused.
 
-
-## Star History
-
-[![Star History Chart](https://api.star-history.com/svg?repos=nikhilgiri047/sentinel&type=Date)](https://star-history.com/#nikhilgiri047/sentinel&Date)
-
-
-## Badges
-
-![stars](https://img.shields.io/github/stars/nikhilgiri047/sentinel?style=social)
-![forks](https://img.shields.io/github/forks/nikhilgiri047/sentinel?style=social)
-![license](https://img.shields.io/github/license/nikhilgiri047/sentinel)
 ## License
 
-MIT (add a LICENSE file for your distribution as needed)
+MIT &copy; [nikhilgiri047](https://github.com/nikhilgiri047/sentinel). See [LICENSE](LICENSE).
